@@ -47,6 +47,9 @@ DRY_RUN=0                       # print the podman command without running it
 ENV_FILE=""                      # credentials file for podman --env-file
 USE_ENV_FILE=1                   # auto-load <script-dir>/.env when present
 
+HOST_PWD="$(pwd -P)"
+PWD_WORKSPACE_INDEX=-1          # workspace matching the invocation directory
+START_WORKSPACE_INDEX=-1        # first positional workspace, if any
 declare -a WORKSPACES=()        # host workspace directories
 declare -a WORKSPACE_RO=()      # parallel: 1 = read-only
 declare -a SSH_KEY_FILES=()     # individual SSH key files to stage
@@ -76,7 +79,10 @@ Workspace:
   -w, --workspace DIR[:ro]  Add a host directory to the workspace (repeatable).
                             Mounted read-write at /workspace/<name>. Add ':ro'
                             to mount it read-only. Bare positional arguments are
-                            treated as --workspace.
+                            treated as --workspace. If the current directory
+                            is passed, it becomes the working directory;
+                            otherwise the first positional workspace is used,
+                            or the first --workspace if there is none.
       --ro                  Mark every workspace read-only.
 
 SSH / credentials:
@@ -138,8 +144,21 @@ add_workspace() { # dir[:ro]
         *:ro) dir="${spec%:ro}"; ro=1 ;;
     esac
     [ -d "$dir" ] || die "workspace '$dir' is not a directory"
+    # Podman bind mounts need absolute source paths; resolving here also makes
+    # '.', '..', and trailing slashes produce sensible container mount names.
+    dir="$(cd -- "$dir" && pwd -P)" || die "cannot resolve workspace '$dir'"
+    if [ "$dir" = "$HOST_PWD" ] && [ "$PWD_WORKSPACE_INDEX" -lt 0 ]; then
+        PWD_WORKSPACE_INDEX=${#WORKSPACES[@]}
+    fi
     WORKSPACES+=("$dir")
     WORKSPACE_RO+=("$ro")
+}
+
+add_positional_workspace() {
+    if [ "$START_WORKSPACE_INDEX" -lt 0 ]; then
+        START_WORKSPACE_INDEX=${#WORKSPACES[@]}
+    fi
+    add_workspace "$1"
 }
 
 RO_ALL=0
@@ -189,12 +208,12 @@ while [ "$#" -gt 0 ]; do
             usage; exit 0 ;;
         --)
             shift
-            while [ "$#" -gt 0 ]; do add_workspace "$1"; shift; done
+            while [ "$#" -gt 0 ]; do add_positional_workspace "$1"; shift; done
             ;;
         -*)
             die "unknown option '$1' (try --help)" ;;
         *)
-            add_workspace "$1"; shift ;;
+            add_positional_workspace "$1"; shift ;;
     esac
 done
 
@@ -252,6 +271,7 @@ idx=0
 for dir in "${WORKSPACES[@]:-}"; do
     [ -n "$dir" ] || continue
     base="$(basename "$dir")"
+    [ "$base" != / ] || base=root
     # Disambiguate duplicate basenames so mounts do not collide.
     name="$base"; n=2
     while [ -n "${USED_NAMES[$name]:-}" ]; do
@@ -371,7 +391,12 @@ fi
 
 # --- working directory ----------------------------------------------------
 if [ "${#WS_CONTAINER_PATHS[@]}" -gt 0 ]; then
-    CMD+=(--workdir "${WS_CONTAINER_PATHS[0]}")
+    if [ "$PWD_WORKSPACE_INDEX" -ge 0 ]; then
+        START_WORKSPACE_INDEX=$PWD_WORKSPACE_INDEX
+    elif [ "$START_WORKSPACE_INDEX" -lt 0 ]; then
+        START_WORKSPACE_INDEX=0
+    fi
+    CMD+=(--workdir "${WS_CONTAINER_PATHS[$START_WORKSPACE_INDEX]}")
 fi
 
 # --- image and command ----------------------------------------------------
@@ -393,8 +418,9 @@ info "user:     $(id -u):$(id -g) (keep-id)"
 info "caps:     all dropped"
 if [ "${#WORKSPACES[@]}" -gt 0 ]; then
     info "workspaces: ${WORKSPACES[*]}"
+    info "workdir:  ${WS_CONTAINER_PATHS[$START_WORKSPACE_INDEX]}"
 else
-    info "workspaces: none (pi starts in \$HOME)"
+    info "workspaces: none (pi starts in the image's working directory)"
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then

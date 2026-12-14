@@ -85,8 +85,12 @@ smoke test.
 ./pi-run.sh [options] [WORKSPACE_DIR ...]
 ```
 
-Bare positional arguments are workspace folders. The first one becomes pi's
-working directory.
+Bare positional arguments are workspace folders. If the host's current
+directory is supplied as a workspace, it becomes pi's working directory,
+regardless of argument order. Otherwise the first positional folder is used,
+or the first `--workspace` if there are no positional folders. If no
+workspaces are supplied, pi starts in the image's working directory; the
+launcher never mounts the current directory implicitly.
 
 ### Quick start
 
@@ -104,11 +108,13 @@ written through to your host folder.
 ```sh
 ./pi-run.sh ~/src/api ~/src/web            # two folders, both read-write
 ./pi-run.sh -w ~/src/api -w ~/src/docs:ro  # explicit, docs read-only
+./pi-run.sh -w ~/.kube:ro "$PWD"          # starts in the positional workspace
 ./pi-run.sh --ro ~/src/oss                 # everything read-only
 ```
 
-Each folder is mounted at `/workspace/<name>`. Duplicate basenames are
-disambiguated automatically (`web`, `web-2`, …). Add `:ro` to any folder (or
+Each folder is resolved to its physical absolute path and mounted at
+`/workspace/<name>`. Duplicate basenames are disambiguated automatically
+(`web`, `web-2`, …). Add `:ro` to any folder (or
 `--ro` for all) to mount it read-only.
 
 ### SSH credentials
