@@ -1,0 +1,2 @@
+# Local provider credentials — never commit these.
+.env
