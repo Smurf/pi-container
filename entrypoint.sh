@@ -58,6 +58,26 @@ setup_ssh() {
 
 setup_ssh
 
+# Put this first: OpenSSH uses the first obtained value for each option. This
+# therefore also applies to staged per-host config entries unless the caller
+# explicitly overrides it on the ssh command line or uses another config file.
+if [ "${PI_SSH_DISABLE_STRICT_HOST_KEY_CHECKING:-0}" = 1 ]; then
+    (
+        umask 077
+        mkdir -p "$HOME/.ssh"
+        chmod 0700 "$HOME/.ssh"
+        tmp_config="$(mktemp "$HOME/.ssh/config.XXXXXXXX")"
+        trap 'rm -f -- "$tmp_config"' EXIT
+        {
+            printf 'Host *\n    StrictHostKeyChecking no\n\n'
+            if [ -f "$HOME/.ssh/config" ]; then
+                cat "$HOME/.ssh/config"
+            fi
+        } > "$tmp_config"
+        mv -f -- "$tmp_config" "$HOME/.ssh/config"
+    )
+fi
+
 # If the launcher forwarded an SSH agent socket, SSH_AUTH_SOCK is already in the
 # environment and ssh will use it; nothing extra to do here.
 

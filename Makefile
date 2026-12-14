@@ -30,6 +30,8 @@ lint:
 
 test:
 	python3 tests/interactive-smoke.py $(IMAGE)
+	bash tests/ssh-config.sh $(IMAGE)
+	bash tests/tls-trust.sh $(IMAGE)
 
 clean:
 	-podman rmi $(IMAGE) 2>/dev/null

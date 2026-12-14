@@ -48,6 +48,12 @@ RUN npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSIO
     && npm cache clean --force \
     && pi --version
 
+# Keep staging roots separate from the system trust store. pi-run.sh can opt
+# into them for a run without weakening trust for ordinary sessions.
+COPY certs/letsencrypt-staging/ /usr/local/share/pi-ca/letsencrypt-staging/
+RUN cat /usr/local/share/pi-ca/letsencrypt-staging/*.pem > /usr/local/share/pi-ca/letsencrypt-staging-roots.pem \
+    && cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /usr/local/share/pi-ca/letsencrypt-staging-roots.pem > /usr/local/share/pi-ca/with-letsencrypt-staging.pem
+
 # Dedicated unprivileged account. The launcher normally runs the container with
 # --userns=keep-id as the calling host user, but this user gives the image a
 # sane non-root default and home directory when it is run directly.

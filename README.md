@@ -132,6 +132,11 @@ Three ways to give the harness SSH access, from strongest to most convenient:
   memory** and disappear when the container exits.
 - If you stage keys but not `known_hosts`, the first connection to a host will
   prompt to verify it — include your `known_hosts` to avoid interactive prompts.
+- `--no-strict-host-key-checking` disables SSH host-key checking inside the
+  container, including for Git over SSH. This permits server impersonation and
+  man-in-the-middle attacks; prefer a verified `known_hosts` file. OpenSSH may
+  still write host keys to the container's `~/.ssh/known_hosts`, and explicit
+  SSH command-line options or an alternative config file can override this setting.
 
 ### Kubernetes credentials
 
@@ -194,6 +199,27 @@ Avoid `/login` inside the container: it would write a real credential into the
 ephemeral home (and it is lost on exit anyway). Prefer `.env`, environment
 variables, or `--persist-agent`.
 
+### Let's Encrypt staging certificates
+
+The image includes the four current [Let's Encrypt staging roots](https://letsencrypt.org/docs/staging-environment/),
+but does **not** trust them by default. To opt in for a testing session:
+
+```sh
+./pi-run.sh --trust-letsencrypt-staging ~/src/my-project
+```
+
+Let’s Encrypt warns that staging roots are not audited like production roots.
+Trusting them weakens TLS authentication for **all connections** made by
+clients using the configured trust store, including provider API calls. Use
+this only for testing, not ordinary sessions. Normal public CAs remain trusted.
+
+The option configures Node, OpenSSL-based clients, curl, Git and Python
+Requests via CA environment variables. It overrides any values explicitly
+forwarded for `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `CURL_CA_BUNDLE`,
+`GIT_SSL_CAINFO` and `REQUESTS_CA_BUNDLE`; applications using their own CA
+configuration may need separate setup. The PEM files are stored in
+`certs/letsencrypt-staging/` and must be updated when upstream roots change.
+
 ### Persistence, network, and one-shot runs
 
 ```sh
@@ -214,6 +240,7 @@ variables, or `--persist-agent`.
 | `--ssh-key FILE` | Stage a single SSH file (repeatable). |
 | `--known-hosts FILE` | Stage a single `known_hosts` file. |
 | `--ssh-agent` | Forward the host SSH agent socket (keys stay on the host). |
+| `--no-strict-host-key-checking` | Disable SSH host-key checking (insecure; permits impersonation). |
 | `-e`, `--env VAR` | Forward host environment variable `VAR` (repeatable). |
 | `--no-provider-keys` | Do not auto-forward provider API keys. |
 | `--env-file FILE` | Credentials file for `podman --env-file` (default: `.env` next to the launcher). |
@@ -221,6 +248,7 @@ variables, or `--persist-agent`.
 | `--persist-agent` | Persist `~/.pi/agent` in a named volume. |
 | `--image NAME` | Container image (default `localhost/pi-fedora45`). |
 | `--network MODE` | Network mode; `none` for offline. |
+| `--trust-letsencrypt-staging` | Trust Let's Encrypt staging TLS roots for testing (weakens TLS). |
 | `--writable-rootfs` | Do **not** mount the root filesystem read-only. |
 | `--no-tmpfs-home` | Use the image's home instead of a tmpfs home. |
 | `--shell` | Start a bash shell instead of pi (debugging). |

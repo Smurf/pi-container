@@ -36,6 +36,8 @@ NETWORK=""                      # empty = Podman default network
 SSH_DIR=""                      # host directory staged read-only
 KNOWN_HOSTS=""                  # optional single known_hosts file
 SSH_AGENT=0                     # forward host SSH agent socket
+INSECURE_SSH=0                  # opt out of SSH host-key verification
+TRUST_LE_STAGING=0             # opt into Let's Encrypt staging TLS roots
 FORWARD_PROVIDER_KEYS=1         # auto-forward provider API keys from host env
 PERSIST_AGENT=0                 # persist ~/.pi/agent in a named volume
 SHELL_MODE=0                    # run a shell instead of pi (debugging)
@@ -85,6 +87,9 @@ SSH / credentials:
       --ssh-agent           Forward the host SSH agent socket (SSH_AUTH_SOCK)
                             so private keys never enter the container. Strongest
                             option; requires a running agent on the host.
+      --no-strict-host-key-checking
+                            Disable SSH host-key checking (insecure; permits
+                            impersonation). Enabled only for this container.
   -e, --env VAR             Forward host environment variable VAR (repeatable).
       --no-provider-keys    Do not auto-forward provider API keys (e.g.
                             ANTHROPIC_API_KEY) that are set in the host env.
@@ -95,6 +100,8 @@ SSH / credentials:
 Runtime:
       --image NAME          Container image (default: ${IMAGE}).
       --network MODE        Network mode; 'none' for a fully offline run.
+      --trust-letsencrypt-staging
+                            Trust Let's Encrypt staging TLS roots (testing only).
       --persist-agent       Persist ~/.pi/agent (auth, settings, sessions) in a
                             named volume across runs.
       --shell               Start a bash shell instead of pi (debugging).
@@ -150,6 +157,8 @@ while [ "$#" -gt 0 ]; do
             require_arg "$@"; [ -f "$2" ] || die "--known-hosts '$2' is not a file"; KNOWN_HOSTS="$2"; shift 2 ;;
         --ssh-agent)
             SSH_AGENT=1; shift ;;
+        --no-strict-host-key-checking)
+            INSECURE_SSH=1; shift ;;
         -e|--env)
             require_arg "$@"; EXTRA_ENV+=("$2"); shift 2 ;;
         --no-provider-keys)
@@ -162,6 +171,8 @@ while [ "$#" -gt 0 ]; do
             require_arg "$@"; IMAGE="$2"; shift 2 ;;
         --network)
             require_arg "$@"; NETWORK="$2"; shift 2 ;;
+        --trust-letsencrypt-staging)
+            TRUST_LE_STAGING=1; shift ;;
         --persist-agent)
             PERSIST_AGENT=1; shift ;;
         --no-tmpfs-home)
@@ -327,6 +338,26 @@ for v in "${EXTRA_ENV[@]:-}"; do
     [ -n "$v" ] || continue
     CMD+=(--env "$v")
 done
+
+# Opt in to the bundled staging roots for common TLS clients. The combined
+# bundle preserves the image's ordinary system CAs; Node uses its own CA set
+# and adds the staging roots via NODE_EXTRA_CA_CERTS.
+if [ "$TRUST_LE_STAGING" -eq 1 ]; then
+    staging_bundle=/usr/local/share/pi-ca/with-letsencrypt-staging.pem
+    CMD+=(--env "SSL_CERT_FILE=$staging_bundle")
+    CMD+=(--env "CURL_CA_BUNDLE=$staging_bundle")
+    CMD+=(--env "REQUESTS_CA_BUNDLE=$staging_bundle")
+    CMD+=(--env "GIT_SSL_CAINFO=$staging_bundle")
+    CMD+=(--env "NODE_EXTRA_CA_CERTS=/usr/local/share/pi-ca/letsencrypt-staging-roots.pem")
+    info "WARNING: trusting Let's Encrypt staging CAs for this run; testing only"
+fi
+
+# Always set this explicitly, after env-file and passthrough, so only the
+# launcher option can disable host-key checking.
+CMD+=(--env "PI_SSH_DISABLE_STRICT_HOST_KEY_CHECKING=$INSECURE_SSH")
+if [ "$INSECURE_SSH" -eq 1 ]; then
+    info "WARNING: SSH host-key checking disabled; connections may be intercepted"
+fi
 
 # --- optional persistent agent directory ---------------------------------
 if [ "$PERSIST_AGENT" -eq 1 ]; then
