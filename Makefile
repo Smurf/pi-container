@@ -1,11 +1,13 @@
 IMAGE     ?= localhost/pi-fedora45
 PI_VERSION ?= 1.10.0
+KUBECTL_VERSION ?= 1.36
 
 .PHONY: build run shell clean lint test help
 
 help:
 	@echo "make build                 Build the $(IMAGE) image"
 	@echo "make build PI_VERSION=x    Build with a specific pi version"
+	@echo "make build KUBECTL_VERSION=x  Select kubectl minor version"
 	@echo "make run ARGS='...'        Build (if needed) then run: pi-run.sh ARGS"
 	@echo "make shell ARGS='...'      Build then open a debug shell in the container"
 	@echo "make lint                  Syntax-check / shellcheck the scripts"
@@ -13,7 +15,7 @@ help:
 	@echo "make clean                 Remove the image"
 
 build:
-	podman build -t $(IMAGE) --build-arg PI_VERSION=$(PI_VERSION) -f Containerfile .
+	podman build -t $(IMAGE) --build-arg PI_VERSION=$(PI_VERSION) --build-arg KUBECTL_VERSION=$(KUBECTL_VERSION) -f Containerfile .
 
 run: build
 	./pi-run.sh --image $(IMAGE) $(ARGS)

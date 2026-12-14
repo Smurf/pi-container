@@ -17,6 +17,8 @@ FROM docker.io/library/fedora:45
 # Pin the pi harness version for reproducible builds; override with
 # --build-arg PI_VERSION=... if needed.
 ARG PI_VERSION=1.10.0
+# kubectl is supported within one minor version of the cluster's API server.
+ARG KUBECTL_VERSION=1.36
 
 # Runtime tooling for a coding agent. Kept lean but functional:
 #   nodejs22/npm        -> pi runtime (pi requires node >= 22.19)
@@ -24,9 +26,11 @@ ARG PI_VERSION=1.10.0
 #   git                 -> version control
 #   ripgrep             -> fast code search
 #   openssh-clients     -> ssh / ssh-keygen for SSH-key workflows
+#   kubernetes client   -> kubectl for cluster workflows
 #   python3, curl, tar  -> common dev utilities
 RUN dnf -y --setopt=install_weak_deps=False install \
         nodejs22 nodejs22-full-i18n npm git ripgrep fd-find openssh-clients curl ca-certificates \
+        "kubernetes${KUBECTL_VERSION}-client" \
         which findutils procps-ng tar gzip python3 less vim-minimal \
     && dnf clean all \
     && rm -rf /var/cache/dnf /var/cache/yum
@@ -34,7 +38,8 @@ RUN dnf -y --setopt=install_weak_deps=False install \
 # With weak dependencies disabled, Fedora does not install full ICU data by
 # default. Without it Intl.Segmenter can segfault on keyboard input in pi.
 # Fail the build if the actual runtime cannot segment grapheme clusters.
-RUN node -e 'const s = [...new Intl.Segmenter("en", {granularity: "grapheme"}).segment("a👩‍💻")]; if (s.length !== 2) process.exit(1)'
+RUN node -e 'const s = [...new Intl.Segmenter("en", {granularity: "grapheme"}).segment("a👩‍💻")]; if (s.length !== 2) process.exit(1)' \
+    && kubectl version --client
 
 # Install the pi harness globally so it is self-contained in the image.
 # --ignore-scripts avoids executing third-party install scripts during the

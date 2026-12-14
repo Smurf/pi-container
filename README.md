@@ -3,7 +3,8 @@
 A self-contained, security-hardened OCI container for running the
 [pi](https://pi.dev) coding-agent harness on **Fedora 45**.
 
-The image bundles pi, Node.js 22 with full ICU data, git, ripgrep, fd, and the OpenSSH client so the
+The image bundles pi, Node.js 22 with full ICU data, git, ripgrep, fd,
+kubectl, and the OpenSSH client so the
 harness needs nothing from the host. The launcher (`pi-run.sh`) runs it through
 rootless Podman with a deliberately restrictive runtime configuration, and gives
 you explicit controls for the **workspace folders** and **SSH credentials** the
@@ -70,8 +71,11 @@ podman build -t localhost/pi-fedora45 -f Containerfile .
 ```
 
 Pin a different harness version with `make build PI_VERSION=1.11.0` or
-`--build-arg PI_VERSION=...`. After building, run `make test` for an offline
-interactive pseudo-terminal smoke test.
+`--build-arg PI_VERSION=...`. The default kubectl minor version is 1.36;
+select another Fedora-packaged version with `make build KUBECTL_VERSION=1.35`.
+kubectl is supported within one minor version of the Kubernetes API server.
+After building, run `make test` for an offline interactive pseudo-terminal
+smoke test.
 
 ---
 
@@ -128,6 +132,29 @@ Three ways to give the harness SSH access, from strongest to most convenient:
   memory** and disappear when the container exits.
 - If you stage keys but not `known_hosts`, the first connection to a host will
   prompt to verify it — include your `known_hosts` to avoid interactive prompts.
+
+### Kubernetes credentials
+
+Mount a temporary, flattened copy of the current context as a read-only
+workspace, and forward its container path via `KUBECONFIG`:
+
+```sh
+(
+  set -e
+  umask 077
+  kube_dir=$(mktemp -d)
+  trap 'rm -rf -- "$kube_dir"' EXIT
+  kubectl config view --raw --minify --flatten > "$kube_dir/config"
+  KUBECONFIG="/workspace/$(basename "$kube_dir")/config" \
+    ./pi-run.sh "$PWD" --workspace "$kube_dir:ro" --env KUBECONFIG
+)
+```
+
+This requires `kubectl` on the host to create the copy. The copy may contain
+credentials and exists on disk until pi exits. A read-only mount does **not**
+make cluster access read-only: Kubernetes RBAC determines what pi can do.
+Exec-based authentication may require additional binaries or credentials in
+the container, and a cluster endpoint on host `localhost` may not be reachable.
 
 ### Provider credentials
 
